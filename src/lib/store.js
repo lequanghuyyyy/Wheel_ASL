@@ -1,5 +1,6 @@
 // Danh sách có kèm ảnh nên lưu ở IndexedDB, localStorage chỉ chứa được khoảng 5MB.
 let dbPromise;
+const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('quay-ten') : null;
 
 function openDb() {
   dbPromise ??= new Promise((resolve, reject) => {
@@ -20,14 +21,29 @@ async function get(key) {
   });
 }
 
+export async function loadKey(key) {
+  return get(key);
+}
+
 export async function save(key, value) {
   const db = await openDb();
-  return new Promise((resolve, reject) => {
+  await new Promise((resolve, reject) => {
     const tx = db.transaction('kv', 'readwrite');
     tx.objectStore('kv').put(value, key);
     tx.oncomplete = () => resolve();
     tx.onerror = tx.onabort = () => reject(tx.error);
   });
+  channel?.postMessage({ key });
+}
+
+// Báo cho các tab đang mở khác biết khi dữ liệu trong IndexedDB vừa đổi
+export function subscribeChanges(onChange) {
+  if (!channel) return () => {};
+  const handler = (e) => {
+    if (e.data?.key) onChange(e.data.key);
+  };
+  channel.addEventListener('message', handler);
+  return () => channel.removeEventListener('message', handler);
 }
 
 // Dữ liệu của phiên bản cũ (localStorage)

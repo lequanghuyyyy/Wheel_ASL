@@ -40,8 +40,7 @@ export default function OddsPage({ members, setMembers, onBack }) {
       </nav>
       <h1>Tỉ lệ trúng</h1>
       <p className="hint">
-        Điền % cho người cần chỉnh, ai để trống thì chia đều phần còn lại. Điền 0 là không tham gia. Khi có chỉnh, màn
-        hình quay sẽ có dòng ghi chú.
+        Điền % cho người cần chỉnh, ai để trống thì chia đều phần còn lại. Điền 0 là vẫn hiển thị nhưng không trúng.
       </p>
       {members.length > 8 && (
         <div className="add">

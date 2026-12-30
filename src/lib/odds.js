@@ -19,6 +19,7 @@ export function pickByChance(members) {
   let left = (buf[0] * 2 ** 21 + (buf[1] >>> 11)) / 2 ** 53;
   const odds = chances(members);
   for (let i = 0; i < members.length; i++) {
+    if (odds[i] <= 0) continue;
     left -= odds[i];
     if (left < 0) return members[i];
   }

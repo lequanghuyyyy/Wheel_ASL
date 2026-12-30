@@ -1,16 +1,14 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 import { INK, TONES, prefersReducedMotion, toneAt } from '../lib/members';
 import { getImage } from '../lib/image';
-import { chances } from '../lib/odds';
 import { tick } from '../lib/sound';
 
 const TAU = Math.PI * 2;
 
-// Góc bắt đầu của từng ô, ô to nhỏ theo tỉ lệ trúng
-function slotAngles(members) {
-  const starts = [0];
-  for (const c of chances(members)) starts.push(starts[starts.length - 1] + c * TAU);
-  return starts;
+// Các ô luôn chia đều để mọi người đều hiển thị bình thường (kể cả người 0%)
+function slotAngles(count) {
+  const arc = TAU / count;
+  return Array.from({ length: count + 1 }, (_, i) => i * arc);
 }
 
 const slotAt = (starts, angle) => {
@@ -56,7 +54,7 @@ export function paintWheel(canvas, size, members, photos = new Map(), focus = nu
   const radius = c - rim;
   const blank = members.length === 0;
   const count = blank ? 8 : members.length;
-  const starts = blank ? null : slotAngles(members);
+  const starts = blank ? null : slotAngles(count);
   const evenArc = TAU / count;
 
   // Mọi ô dùng chung một cỡ chữ, vừa với tên dài nhất nhưng không nhỏ quá mức đọc được
@@ -155,9 +153,15 @@ const WheelGame = forwardRef(function WheelGame({ members, onDone, onTap }, ref)
     paintWheel(canvasRef.current, size, members, photos.current, focus.current);
   }, [members]);
 
+  const visualKey = members.map((m) => `${m.id}|${m.name}|${m.photo ?? ''}`).join('\n');
+  const prevVisualKey = useRef(visualKey);
+
   useEffect(() => {
     let live = true;
-    focus.current = null;
+    if (prevVisualKey.current !== visualKey) {
+      prevVisualKey.current = visualKey;
+      focus.current = null;
+    }
     paint();
     document.fonts.load('40px "Paytone One"', 'Aăđêơư').then(() => live && paint());
     const missing = [...new Set(members.map((m) => m.photo))].filter((p) => p && !photos.current.has(p));
@@ -172,7 +176,7 @@ const WheelGame = forwardRef(function WheelGame({ members, onDone, onTap }, ref)
       live = false;
       observer.disconnect();
     };
-  }, [paint, members]);
+  }, [paint, members, visualKey]);
 
   const settle = useRef(0);
   useEffect(
@@ -190,7 +194,7 @@ const WheelGame = forwardRef(function WheelGame({ members, onDone, onTap }, ref)
     spin(winner) {
       const count = members.length;
       const index = members.indexOf(winner);
-      const starts = slotAngles(members);
+      const starts = slotAngles(count);
       const quick = prefersReducedMotion();
       if (focus.current) {
         focus.current = null;
