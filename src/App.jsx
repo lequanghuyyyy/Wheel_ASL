@@ -17,8 +17,10 @@ import { unlockSound } from './lib/sound';
 
 const CageGame = lazy(() => import('./components/CageGame'));
 
-// Trang chỉnh tỉ lệ không có link từ màn chính, vào bằng địa chỉ /#ti-le
-const isOddsPage = () => window.location.hash === '#ti-le';
+// Trang chỉnh tỉ lệ không có link từ màn chính, chỉ vào bằng địa chỉ này.
+// Đổi ở đây thì đổi cả trong vercel.json.
+const ODDS_PATH = '/1231232312315112003';
+const isOddsPage = () => window.location.pathname.replace(/\/$/, '') === ODDS_PATH;
 const gameFromHash = () => GAMES.find((g) => `#${g.id}` === window.location.hash) ?? null;
 
 function useSaved(key, value, onFail) {
@@ -92,11 +94,12 @@ function Main({ initial }) {
         document.startViewTransition(() => flushSync(update));
       } else update();
     };
-    window.addEventListener('hashchange', sync);
-    return () => window.removeEventListener('hashchange', sync);
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
   }, []);
   const go = (id) => {
-    window.location.hash = id;
+    window.history.pushState(null, '', id ? `/#${id}` : '/');
+    window.dispatchEvent(new PopStateEvent('popstate'));
   };
 
   // Người có tỉ lệ 0% không lên vòng quay và không vào lồng
