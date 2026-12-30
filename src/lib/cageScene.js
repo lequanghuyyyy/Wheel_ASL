@@ -585,7 +585,7 @@ export function createCageScene(host, { onDrawn, onTap }) {
     camera.aspect = w / h;
     // Lùi máy quay để cả khung luôn nằm trọn trong hình
     const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const distance = Math.max(3.05 / tanV, 3.25 / (tanV * camera.aspect));
+    const distance = Math.max(3.05 / tanV, 3.25 / (tanV * (Math.min(w, host.parentElement.clientWidth) / h)));
     const place = controls.enabled
       ? { position: camera.position, target: controls.target }
       : home;
