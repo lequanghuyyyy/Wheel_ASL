@@ -1,163 +1,288 @@
-import React, { useState, useEffect } from 'react';
-import Header from './components/Header';
-import Wheel from './components/Wheel';
-import Sidebar from './components/Sidebar';
-import BgModal from './components/BgModal';
-import WinnerModal from './components/WinnerModal';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import Home from './components/Home';
+import WheelGame from './components/WheelGame';
+import MemberPanel from './components/MemberPanel';
+import ImportDialog from './components/ImportDialog';
+import BackgroundDialog from './components/BackgroundDialog';
+import OddsPage from './components/OddsPage';
+import WinnerDialog from './components/WinnerDialog';
+import Icon from './components/Icon';
+import { GAMES } from './lib/games';
+import { loadAll, save } from './lib/store';
+import { chances, hasCustomOdds, pickByChance } from './lib/odds';
+import { makeMember, parseLines, prefersReducedMotion } from './lib/members';
+import { DEFAULT_BACKGROUND, resolveBackground } from './lib/backgrounds';
+import { unlockSound } from './lib/sound';
+
+const CageGame = lazy(() => import('./components/CageGame'));
+
+// Trang chỉnh tỉ lệ không có link từ màn chính, chỉ vào bằng địa chỉ này.
+// Đổi ở đây thì đổi cả trong vercel.json.
+const ODDS_PATH = '/1231232312315112003';
+const isOddsPage = () => window.location.pathname.replace(/\/$/, '') === ODDS_PATH;
+const gameFromHash = () => GAMES.find((g) => `#${g.id}` === window.location.hash) ?? null;
+
+function useSaved(key, value, onFail) {
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return undefined;
+    }
+    const t = setTimeout(() => save(key, value).catch(onFail), 200);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, value]);
+}
 
 export default function App() {
-  // Load State from LocalStorage
-  const [items, setItems] = useState(() => {
-    try {
-      const saved = localStorage.getItem('won_items');
-      return saved !== null ? saved.split('\n').map((s) => s.trim()).filter(Boolean) : ['15', '17'];
-    } catch {
-      return ['15', '17'];
-    }
-  });
-
-  const [results, setResults] = useState(() => {
-    try {
-      const saved = localStorage.getItem('won_results');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [bgSettings, setBgSettings] = useState(() => {
-    try {
-      const saved = localStorage.getItem('won_bg');
-      return saved ? JSON.parse(saved) : { type: 'preset', value: 'default', dim: 50 };
-    } catch {
-      return { type: 'preset', value: 'default', dim: 50 };
-    }
-  });
-
-  const [removeWinner, setRemoveWinner] = useState(() => {
-    try {
-      return localStorage.getItem('won_remove_winner') === 'true';
-    } catch {
-      return false;
-    }
-  });
-
-  const [isSpinning, setIsSpinning] = useState(false);
-  const [isBgModalOpen, setIsBgModalOpen] = useState(false);
-  const [winnerData, setWinnerData] = useState(null);
-
-  // Auto-sync state to localStorage (Bọc try-catch độc lập cho từng mục để tránh lỗi domino)
+  const [initial, setInitial] = useState(null);
   useEffect(() => {
-    try {
-      localStorage.setItem('won_items', items.join('\n'));
-    } catch {}
+    loadAll().then((data) =>
+      setInitial({
+        ...data,
+        members: data.members ?? parseLines(data.legacyText ?? '').map((name) => makeMember(name)),
+      })
+    );
+  }, []);
+  return initial && <Main initial={initial} />;
+}
 
-    try {
-      localStorage.setItem('won_results', JSON.stringify(results));
-    } catch {}
+function Main({ initial }) {
+  const [game, setGame] = useState(gameFromHash);
+  const [oddsPage, setOddsPage] = useState(isOddsPage);
+  const [last, setLast] = useState(() => gameFromHash()?.id ?? null);
+  const [members, setMembers] = useState(initial.members);
+  const [results, setResults] = useState(initial.results);
+  const [background, setBackground] = useState(initial.background ?? DEFAULT_BACKGROUND);
+  const [removeWinner, setRemoveWinner] = useState(initial.removeWinner);
+  const [spinning, setSpinning] = useState(false);
+  const [winner, setWinner] = useState(null);
+  const [dialog, setDialog] = useState(null); // 'import' | 'background'
+  const [dropped, setDropped] = useState(null);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [toast, setToast] = useState(null);
+  const gameRef = useRef(null);
 
-    try {
-      localStorage.setItem('won_bg', JSON.stringify(bgSettings));
-    } catch {}
+  const notify = useCallback((message, undo) => setToast({ message, undo, key: Date.now() }), []);
+  useEffect(() => {
+    if (!toast) return undefined;
+    const t = setTimeout(() => setToast(null), 7000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
-    try {
-      localStorage.setItem('won_remove_winner', removeWinner);
-    } catch {}
-  }, [items, results, bgSettings, removeWinner]);
+  const saveFailed = () => notify('Không lưu được, đóng trang là mất danh sách');
+  useSaved('members', members, saveFailed);
+  useSaved('results', results, saveFailed);
+  useSaved('background', background, saveFailed);
+  useSaved('removeWinner', removeWinner, saveFailed);
 
-  // Handle Quick Upload from Header button next to Wheel of Names
-  const handleQuickUploadBg = (dataUrl) => {
-    setBgSettings((prev) => ({
-      ...prev,
-      type: 'data',
-      value: dataUrl,
-    }));
+  // Địa chỉ đổi theo kiểu quay để nút Back của trình duyệt hoạt động
+  useEffect(() => {
+    const update = () => {
+      const next = gameFromHash();
+      setGame(next);
+      if (next) setLast(next.id);
+      setOddsPage(isOddsPage());
+      setSpinning(false);
+      setWinner(null);
+      setDialog(null);
+    };
+    const sync = () => {
+      if (document.startViewTransition && !prefersReducedMotion()) {
+        document.startViewTransition(() => flushSync(update));
+      } else update();
+    };
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, []);
+  const go = (id) => {
+    window.history.pushState(null, '', id ? `/#${id}` : '/');
+    window.dispatchEvent(new PopStateEvent('popstate'));
   };
 
-  // Handle Spin Finished
-  const handleSpinFinish = (winner, winIndex) => {
-    const now = new Date();
-    const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now
-      .getMinutes()
-      .toString()
-      .padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
+  // Người có tỉ lệ 0% không lên vòng quay và không vào lồng
+  const custom = hasCustomOdds(members);
+  const pool = useMemo(() => {
+    const odds = chances(members);
+    return members.filter((_, i) => odds[i] > 0);
+  }, [members]);
 
-    setResults((prev) => [{ val: winner, time: timeStr }, ...prev]);
-    setWinnerData({ winner, winIndex });
+  const spin = useCallback(() => {
+    if (spinning || winner || dialog || !pool.length || !gameRef.current) return;
+    unlockSound();
+    window.scrollTo({ top: 0, behavior: 'smooth' }); // trên điện thoại, danh sách nằm dưới vòng quay
+    if (gameRef.current.spin(pickByChance(pool))) setSpinning(true);
+  }, [spinning, winner, dialog, pool]);
 
-    if (removeWinner) {
-      handleRemoveItem(winIndex);
-    }
+  const finish = (member, tone, from) => {
+    const { name, photo } = member;
+    const time = new Date().toLocaleTimeString('vi-VN', { hour12: false });
+    setSpinning(false);
+    setResults((prev) => [{ name, photo, tone, time }, ...prev]);
+    setWinner({ member, tone, from, removed: removeWinner });
+    if (removeWinner) removeMember(member.id);
+  };
+  const removeMember = (id) => setMembers((prev) => prev.filter((m) => m.id !== id));
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.ctrlKey && e.key === 'Enter') {
+        e.preventDefault();
+        spin();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [spin]);
+
+  const applyImport = (people, mode) => {
+    const before = members;
+    setMembers(mode === 'append' ? [...before, ...people] : people);
+    setDialog(null);
+    window.scrollTo({ top: 0 });
+    notify(`Đã thêm ${people.length} người`, before.length ? () => setMembers(before) : undefined);
   };
 
-  // Remove Item
-  const handleRemoveItem = (index) => {
-    setItems((prev) => prev.filter((_, i) => i !== index));
+  const openImport = (file = null) => {
+    setDropped(file);
+    setDialog('import');
   };
 
-  // Reset items
-  const handleResetItems = () => {
-    if (window.confirm('Bạn có chắc muốn làm mới danh sách bánh xe về mặc định?')) {
-      setItems(['15', '17']);
-    }
-  };
+  if (oddsPage) {
+    return <OddsPage members={members} setMembers={setMembers} onBack={() => go(last ?? '')} />;
+  }
 
-  // Clear results
-  const handleClearResults = () => {
-    setResults([]);
-  };
+  if (!game) {
+    return <Home last={last} memberCount={members.length} onPick={go} />;
+  }
 
-  // Save manual
-  const handleSave = () => {
-    alert('Đã lưu cấu hình danh sách và hình nền thành công!');
-  };
+  const { image, color } = resolveBackground(background);
+  const Game = game.id === 'long-cau' ? CageGame : WheelGame;
 
   return (
-    <>
-      {/* Component Header với nút thêm file ảnh nền ngay cạnh Wheel of Names */}
-      <Header
-        onOpenBgModal={() => setIsBgModalOpen(true)}
-        onResetItems={handleResetItems}
-        onSave={handleSave}
-        onQuickUploadBg={handleQuickUploadBg}
-      />
+    <div
+      className={`room ${panelOpen ? '' : 'solo'} ${spinning || winner ? 'live' : ''}`}
+      data-room={game.id}
+      style={{
+        ...(color && { '--room': color }),
+        ...(image && {
+          backgroundImage: `linear-gradient(rgb(20 16 40 / ${background.dim ?? 20}%), rgb(20 16 40 / ${background.dim ?? 20}%)), url("${image}")`,
+        }),
+      }}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        if (!spinning && !dialog && !winner && e.dataTransfer.files[0]) openImport(e.dataTransfer.files[0]);
+      }}
+    >
+      <main className="stage">
+        <nav className="bar">
+          <button className="btn white" onClick={() => go('')}>
+            <Icon name="back" size={18} /> Đổi kiểu quay
+          </button>
+          <span className="bar-end">
+            <button className="icon-btn white" onClick={() => setDialog('background')} title="Đổi nền" aria-label="Đổi nền">
+              <Icon name="image" />
+            </button>
+            <button
+              className="icon-btn white"
+              onClick={() =>
+                document.fullscreenElement
+                  ? document.exitFullscreen()
+                  : document.documentElement.requestFullscreen?.().catch(() => {})
+              }
+              title="Toàn màn hình"
+              aria-label="Toàn màn hình"
+            >
+              <Icon name="expand" />
+            </button>
+            <button
+              className="icon-btn white"
+              aria-pressed={panelOpen}
+              onClick={() => setPanelOpen((o) => !o)}
+              title={panelOpen ? 'Ẩn danh sách' : 'Hiện danh sách'}
+              aria-label={panelOpen ? 'Ẩn danh sách' : 'Hiện danh sách'}
+            >
+              <Icon name="list" />
+            </button>
+          </span>
+        </nav>
 
-      {/* Main Container */}
-      <div className="main-wrapper">
-        <Wheel
-          items={items}
-          bgSettings={bgSettings}
-          onOpenBgModal={() => setIsBgModalOpen(true)}
-          onSpinFinish={handleSpinFinish}
-          isSpinning={isSpinning}
-          setIsSpinning={setIsSpinning}
-        />
+        <h1 className="sr-only">{game.name}</h1>
+        <div className="game">
+          <Suspense fallback={<p className="loading">Đang tải…</p>}>
+            <Game ref={gameRef} members={pool} onDone={finish} onTap={spin} />
+          </Suspense>
+        </div>
 
-        <Sidebar
-          items={items}
-          setItems={setItems}
+        <div className="go">
+          <button className="go-btn" onClick={spin} disabled={spinning || !pool.length} title="Ctrl + Enter">
+            {spinning ? 'Đang quay' : 'Quay'}
+          </button>
+          {!members.length && <p>Chưa có tên nào</p>}
+          {custom && <p>Tỉ lệ trúng có điều chỉnh</p>}
+        </div>
+      </main>
+
+      {panelOpen && (
+        <MemberPanel
+          members={members}
+          setMembers={setMembers}
           results={results}
-          onClearResults={handleClearResults}
-          onOpenBgModal={() => setIsBgModalOpen(true)}
+          onClearResults={() => {
+            const before = results;
+            setResults([]);
+            notify('Đã xóa lịch sử', () => setResults(before));
+          }}
           removeWinner={removeWinner}
           setRemoveWinner={setRemoveWinner}
+          onImport={() => openImport()}
+          notify={notify}
+          locked={spinning}
         />
-      </div>
+      )}
 
-      {/* Modals */}
-      <BgModal
-        isOpen={isBgModalOpen}
-        onClose={() => setIsBgModalOpen(false)}
-        bgSettings={bgSettings}
-        setBgSettings={setBgSettings}
-      />
-
-      <WinnerModal
-        winnerData={winnerData}
-        onClose={() => setWinnerData(null)}
-        onRemoveWinner={handleRemoveItem}
-        removeWinner={removeWinner}
-      />
-    </>
+      {dialog === 'import' && (
+        <ImportDialog
+          initialFile={dropped}
+          currentCount={members.length}
+          onApply={applyImport}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'background' && (
+        <BackgroundDialog background={background} setBackground={setBackground} onClose={() => setDialog(null)} />
+      )}
+      {winner && (
+        <WinnerDialog
+          winner={winner.member}
+          tone={winner.tone}
+          from={winner.from}
+          removed={winner.removed}
+          onRemove={() => {
+            removeMember(winner.member.id);
+            setWinner(null);
+          }}
+          onClose={() => setWinner(null)}
+        />
+      )}
+      {toast && !spinning && (
+        <div className="toast" role="status" key={toast.key}>
+          {toast.message}
+          {toast.undo && (
+            <button
+              onClick={() => {
+                toast.undo();
+                setToast(null);
+              }}
+            >
+              Hoàn tác
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

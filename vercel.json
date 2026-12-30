@@ -1,0 +1,3 @@
+{
+  "rewrites": [{ "source": "/1231232312315112003", "destination": "/index.html" }]
+}
