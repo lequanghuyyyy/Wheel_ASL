@@ -1,7 +1,7 @@
 const photo = (id, w) => `https://images.unsplash.com/${id}?q=80&w=${w}&auto=format&fit=crop`;
 
 export const COLORS = [
-  { id: 'default', name: 'Theo kiểu quay', value: null },
+  { id: 'default', name: 'Mặc định', value: null },
   { id: 'mint', name: 'Bạc hà', value: '#c4ead7' },
   { id: 'rose', name: 'Hồng phấn', value: '#ffd3dd' },
   { id: 'sky', name: 'Da trời', value: '#c5e4fb' },

@@ -20,20 +20,27 @@ function WheelPicture() {
   return <canvas ref={ref} className="pick-wheel" aria-hidden="true" />;
 }
 
-export default function Home({ memberCount, onPick }) {
+export default function Home({ memberCount, last, onPick }) {
   return (
     <main className="home">
       <header className="home-head">
-        <h1>Hôm nay quay kiểu nào?</h1>
+        <h1>Chọn kiểu quay</h1>
         <p>
           {memberCount > 0
-            ? `Danh sách ${memberCount} người lần trước vẫn còn, chọn kiểu nào cũng dùng được.`
-            : 'Chọn một kiểu, sau đó thêm tên hoặc nhập danh sách từ Excel.'}
+            ? `Đang có ${memberCount} người trong danh sách`
+            : 'Chưa có danh sách, vào trong rồi nhập'}
         </p>
       </header>
       <div className="picks">
         {GAMES.map((g) => (
-          <button key={g.id} className="pick" data-room={g.id} onClick={() => onPick(g.id)}>
+          <button key={g.id} className="pick" data-room={g.id}
+            style={{ viewTransitionName: g.id === last ? 'room' : undefined }}
+            onClick={(e) => {
+              // Thẻ được bấm sẽ nở ra thành phòng quay
+              document.querySelectorAll('.pick').forEach((n) => (n.style.viewTransitionName = 'none'));
+              e.currentTarget.style.viewTransitionName = 'room';
+              onPick(g.id);
+            }}>
             <span className="pick-text">
               <span className="pick-name">{g.name}</span>
               <span className="pick-blurb">{g.blurb}</span>

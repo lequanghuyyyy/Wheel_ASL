@@ -41,7 +41,7 @@ const CageGame = forwardRef(function CageGame({ members, onDone, onTap }, ref) {
     <div className="cage" ref={hostRef} role="img" aria-label={`Lồng cầu có ${members.length} quả bóng`}>
       {failed && (
         <p className="cage-failed">
-          Trình duyệt này không chạy được hình 3D. Bạn thử bật tăng tốc phần cứng, hoặc quay lại dùng Vòng quay.
+          Máy này không chạy được hình 3D, dùng tạm Vòng quay nhé
         </p>
       )}
     </div>

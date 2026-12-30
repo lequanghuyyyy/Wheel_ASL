@@ -220,10 +220,37 @@ h1, h2 { font-family: var(--display); font-weight: 400; line-height: 1.2; text-w
 .wheel-needle svg { width: 100%; }
 
 /* Lồng cầu */
-.cage { position: absolute; inset: -56px -20px -8px; cursor: grab; }
+.cage { position: absolute; inset: -64px -20px -8px; cursor: grab; }
 .cage:active { cursor: grabbing; }
 .cage canvas { display: block; }
 .cage-failed { max-width: 36ch; margin: 20vh auto 0; text-align: center; font-weight: 500; }
+
+/* Lúc quay: bảng trượt đi, vòng quay ra giữa màn hình. Chỉ dùng transform nên không vẽ lại kích thước. */
+.room { overflow: hidden; view-transition-name: room; }
+.panel, .game, .go { transition: transform 0.7s cubic-bezier(0.5, 0, 0.15, 1); }
+.bar { transition: opacity 0.4s; }
+.live .bar { opacity: 0; pointer-events: none; }
+@media (min-width: 861px) {
+  .live .panel { transform: translateX(110%); }
+  .live:not(.solo) :is(.game, .go) { transform: translateX(190px); }
+}
+
+::view-transition-group(room) { animation-duration: 0.55s; animation-timing-function: cubic-bezier(0.5, 0, 0.15, 1); }
+::view-transition-old(room), ::view-transition-new(room) { height: 100%; width: 100%; object-fit: cover; object-position: 50% 0; }
+
+/* Trang tỉ lệ */
+.odds { max-width: 680px; margin: 0 auto; padding: 20px 20px 60px; display: grid; gap: 16px; }
+.odds .bar { justify-content: space-between; margin-bottom: 12px; }
+.btn.plain { padding-left: 20px; }
+.odds h1 { font-size: 2.25rem; }
+.odds .add input { background: var(--white); }
+.odds-list { background: var(--white); border-radius: 28px; padding: 10px 16px; }
+.odds-list li { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.odds-name { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.odds-real { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.odds-list label { display: flex; align-items: center; gap: 6px; }
+.odds-list input { width: 84px; height: 44px; padding: 0 12px; text-align: right; border: 2px solid transparent; border-radius: 14px; background: var(--cloth); outline: none; }
+.odds-list input:focus { border-color: var(--ink); }
 
 /* ---------- Bảng danh sách ---------- */
 
@@ -236,9 +263,7 @@ h1, h2 { font-family: var(--display); font-weight: 400; line-height: 1.2; text-w
   padding: 16px;
   border-radius: 32px;
   background: var(--white);
-  transition: opacity 0.2s;
 }
-.panel[inert] { opacity: 0.6; }
 
 .tabs { display: flex; gap: 4px; }
 .tabs button {
@@ -371,7 +396,8 @@ h1, h2 { font-family: var(--display); font-weight: 400; line-height: 1.2; text-w
   background: var(--white);
   color: var(--ink);
 }
-.dialog::backdrop { background: rgb(35 32 58 / 55%); }
+.dialog::backdrop { background: rgb(46 44 110 / 45%); }
+[data-room='long-cau'] .dialog::backdrop { background: rgb(122 84 0 / 45%); }
 .dialog[open] { animation: pop 0.35s var(--ease); }
 @keyframes pop { from { opacity: 0; transform: scale(0.92); } }
 .dialog-body { display: flex; flex-direction: column; gap: 16px; max-height: inherit; padding: 28px; position: relative; }
@@ -409,34 +435,46 @@ h1, h2 { font-family: var(--display); font-weight: 400; line-height: 1.2; text-w
 .range { display: grid; gap: 6px; font-weight: 500; }
 .range input { accent-color: var(--ink); width: 100%; height: 28px; }
 
-/* Người trúng */
-.dialog.winner { background: var(--tone); width: min(600px, calc(100vw - 24px)); }
-.winner .dialog-body { align-items: center; text-align: center; padding: 48px 32px 36px; gap: 0; overflow: hidden; }
+/* Người trúng: kín màn hình */
+.dialog.winner {
+  width: 100vw;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+  background: var(--tone);
+  animation: spread 0.75s cubic-bezier(0.6, 0, 0.2, 1) both;
+}
+.dialog.winner::backdrop { background: none; }
+@keyframes spread {
+  from { clip-path: circle(0 at var(--x) var(--y)); }
+  to { clip-path: circle(150vmax at var(--x) var(--y)); }
+}
+.winner .dialog-body { height: 100%; max-height: none; align-items: center; justify-content: center; text-align: center; padding: 32px; gap: 0; }
+.winner .dialog-body > :not(.confetti, .dialog-close) {
+  position: relative;
+  z-index: 1;
+  animation: rise 0.6s 0.4s var(--ease) both;
+}
+.winner .dialog-body > h2 { animation-delay: 0.48s; }
+.winner .dialog-body > .dialog-actions { animation: appear 0.4s 1s both; }
+@keyframes rise { from { opacity: 0; transform: translateY(40px) scale(0.86); } }
+@keyframes appear { from { opacity: 0; } }
 .winner .dialog-close:hover { background: rgb(35 32 58 / 10%); }
 .winner-photo {
-  width: 208px;
-  height: 208px;
-  margin-bottom: 20px;
-  border: 8px solid var(--white);
+  width: min(38vh, 60vw);
+  aspect-ratio: 1;
+  margin-bottom: 3vh;
+  border: clamp(8px, 1.4vh, 14px) solid var(--white);
   border-radius: 50%;
   object-fit: cover;
 }
-/* Bóng giấy rơi phía sau tên */
-.winner .dialog-body > :not(.confetti, .dialog-close) { position: relative; z-index: 1; }
-.winner p { font-size: 1.125rem; font-weight: 500; }
-.winner h2 { padding: 0; font-size: clamp(2.25rem, 8vw, 4rem); line-height: 1.15; overflow-wrap: anywhere; }
-.winner .dialog-actions { justify-content: center; margin-top: 32px; z-index: 1; }
-.winner .dialog-actions .btn:first-child { min-width: 130px; }
-.confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
-.confetti i {
-  position: absolute;
-  top: -40px;
-  width: var(--d);
-  height: var(--d);
-  border-radius: 50%;
-  animation: fall ease-in both;
-}
-@keyframes fall { to { transform: translate(var(--drift), calc(100vh + 80px)); } }
+.winner p { font-size: clamp(1.25rem, 3vh, 1.875rem); font-weight: 500; }
+.winner h2 { padding: 0; font-size: clamp(2.75rem, min(9vw, 17vh), 8.5rem); line-height: 1.12; overflow-wrap: anywhere; }
+.winner .dialog-actions { justify-content: center; margin-top: 5vh; }
+.winner .dialog-actions .btn { min-height: 52px; border-radius: 26px; padding-inline: 28px; }
+.winner .dialog-actions .btn:first-child { min-width: 140px; }
+.confetti { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
 /* Thông báo */
 .toast {
@@ -467,7 +505,7 @@ h1, h2 { font-family: var(--display); font-weight: 400; line-height: 1.2; text-w
   .room, .room.solo { height: auto; min-height: 100%; grid-template-columns: minmax(0, 1fr); background-attachment: fixed; }
   .stage { height: min(100svh, 680px); padding: 14px; }
   .wheel { inset: 16px 14px 20px; }
-  .cage { inset: -30px -14px -4px; }
+  .cage { inset: -58px -14px -4px; }
   .panel { margin: 0 10px 10px; height: 78svh; }
   .solo .stage { height: 100svh; }
   .member-camera { opacity: 1; inset: auto -4px -4px auto; width: 22px; height: 22px; }

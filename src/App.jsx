@@ -1,19 +1,24 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import Home from './components/Home';
 import WheelGame from './components/WheelGame';
 import MemberPanel from './components/MemberPanel';
 import ImportDialog from './components/ImportDialog';
 import BackgroundDialog from './components/BackgroundDialog';
+import OddsPage from './components/OddsPage';
 import WinnerDialog from './components/WinnerDialog';
 import Icon from './components/Icon';
 import { GAMES } from './lib/games';
 import { loadAll, save } from './lib/store';
-import { makeMember, parseLines, randomIndex } from './lib/members';
+import { chances, hasCustomOdds, pickByChance } from './lib/odds';
+import { makeMember, parseLines, prefersReducedMotion } from './lib/members';
 import { DEFAULT_BACKGROUND, resolveBackground } from './lib/backgrounds';
 import { unlockSound } from './lib/sound';
 
 const CageGame = lazy(() => import('./components/CageGame'));
 
+// Trang chỉnh tỉ lệ không có link từ màn chính, vào bằng địa chỉ /#ti-le
+const isOddsPage = () => window.location.hash === '#ti-le';
 const gameFromHash = () => GAMES.find((g) => `#${g.id}` === window.location.hash) ?? null;
 
 function useSaved(key, value, onFail) {
@@ -44,6 +49,8 @@ export default function App() {
 
 function Main({ initial }) {
   const [game, setGame] = useState(gameFromHash);
+  const [oddsPage, setOddsPage] = useState(isOddsPage);
+  const [last, setLast] = useState(() => gameFromHash()?.id ?? null);
   const [members, setMembers] = useState(initial.members);
   const [results, setResults] = useState(initial.results);
   const [background, setBackground] = useState(initial.background ?? DEFAULT_BACKGROUND);
@@ -63,7 +70,7 @@ function Main({ initial }) {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const saveFailed = () => notify('Trình duyệt không cho lưu thêm. Danh sách sẽ mất khi đóng trang.');
+  const saveFailed = () => notify('Không lưu được, đóng trang là mất danh sách');
   useSaved('members', members, saveFailed);
   useSaved('results', results, saveFailed);
   useSaved('background', background, saveFailed);
@@ -71,11 +78,19 @@ function Main({ initial }) {
 
   // Địa chỉ đổi theo kiểu quay để nút Back của trình duyệt hoạt động
   useEffect(() => {
-    const sync = () => {
-      setGame(gameFromHash());
+    const update = () => {
+      const next = gameFromHash();
+      setGame(next);
+      if (next) setLast(next.id);
+      setOddsPage(isOddsPage());
       setSpinning(false);
       setWinner(null);
       setDialog(null);
+    };
+    const sync = () => {
+      if (document.startViewTransition && !prefersReducedMotion()) {
+        document.startViewTransition(() => flushSync(update));
+      } else update();
     };
     window.addEventListener('hashchange', sync);
     return () => window.removeEventListener('hashchange', sync);
@@ -84,19 +99,26 @@ function Main({ initial }) {
     window.location.hash = id;
   };
 
+  // Người có tỉ lệ 0% không lên vòng quay và không vào lồng
+  const custom = hasCustomOdds(members);
+  const pool = useMemo(() => {
+    const odds = chances(members);
+    return members.filter((_, i) => odds[i] > 0);
+  }, [members]);
+
   const spin = useCallback(() => {
-    if (spinning || winner || dialog || !members.length || !gameRef.current) return;
+    if (spinning || winner || dialog || !pool.length || !gameRef.current) return;
     unlockSound();
     window.scrollTo({ top: 0, behavior: 'smooth' }); // trên điện thoại, danh sách nằm dưới vòng quay
-    if (gameRef.current.spin(members[randomIndex(members.length)])) setSpinning(true);
-  }, [spinning, winner, dialog, members]);
+    if (gameRef.current.spin(pickByChance(pool))) setSpinning(true);
+  }, [spinning, winner, dialog, pool]);
 
-  const finish = (member, tone) => {
+  const finish = (member, tone, from) => {
     const { name, photo } = member;
     const time = new Date().toLocaleTimeString('vi-VN', { hour12: false });
     setSpinning(false);
     setResults((prev) => [{ name, photo, tone, time }, ...prev]);
-    setWinner({ member, tone, removed: removeWinner });
+    setWinner({ member, tone, from, removed: removeWinner });
     if (removeWinner) removeMember(member.id);
   };
   const removeMember = (id) => setMembers((prev) => prev.filter((m) => m.id !== id));
@@ -117,7 +139,7 @@ function Main({ initial }) {
     setMembers(mode === 'append' ? [...before, ...people] : people);
     setDialog(null);
     window.scrollTo({ top: 0 });
-    notify(`Đã thêm ${people.length} người.`, before.length ? () => setMembers(before) : undefined);
+    notify(`Đã thêm ${people.length} người`, before.length ? () => setMembers(before) : undefined);
   };
 
   const openImport = (file = null) => {
@@ -125,8 +147,12 @@ function Main({ initial }) {
     setDialog('import');
   };
 
+  if (oddsPage) {
+    return <OddsPage members={members} setMembers={setMembers} onBack={() => go(last ?? '')} />;
+  }
+
   if (!game) {
-    return <Home memberCount={members.length} onPick={go} />;
+    return <Home last={last} memberCount={members.length} onPick={go} />;
   }
 
   const { image, color } = resolveBackground(background);
@@ -134,7 +160,7 @@ function Main({ initial }) {
 
   return (
     <div
-      className={`room ${panelOpen ? '' : 'solo'}`}
+      className={`room ${panelOpen ? '' : 'solo'} ${spinning || winner ? 'live' : ''}`}
       data-room={game.id}
       style={{
         ...(color && { '--room': color }),
@@ -151,7 +177,7 @@ function Main({ initial }) {
       <main className="stage">
         <nav className="bar">
           <button className="btn white" onClick={() => go('')}>
-            <Icon name="back" size={18} /> Chọn kiểu khác
+            <Icon name="back" size={18} /> Đổi kiểu quay
           </button>
           <span className="bar-end">
             <button className="icon-btn white" onClick={() => setDialog('background')} title="Đổi nền" aria-label="Đổi nền">
@@ -183,16 +209,17 @@ function Main({ initial }) {
 
         <h1 className="sr-only">{game.name}</h1>
         <div className="game">
-          <Suspense fallback={<p className="loading">Đang dựng lồng cầu…</p>}>
-            <Game ref={gameRef} members={members} onDone={finish} onTap={spin} />
+          <Suspense fallback={<p className="loading">Đang tải…</p>}>
+            <Game ref={gameRef} members={pool} onDone={finish} onTap={spin} />
           </Suspense>
         </div>
 
         <div className="go">
-          <button className="go-btn" onClick={spin} disabled={spinning || !members.length} title="Ctrl + Enter">
-            {spinning ? game.busy : game.action}
+          <button className="go-btn" onClick={spin} disabled={spinning || !pool.length} title="Ctrl + Enter">
+            {spinning ? 'Đang quay' : 'Quay'}
           </button>
-          {!members.length && <p>Thêm tên vào danh sách để bắt đầu</p>}
+          {!members.length && <p>Chưa có tên nào</p>}
+          {custom && <p>Tỉ lệ trúng có điều chỉnh</p>}
         </div>
       </main>
 
@@ -204,7 +231,7 @@ function Main({ initial }) {
           onClearResults={() => {
             const before = results;
             setResults([]);
-            notify('Đã xóa lịch sử trúng.', () => setResults(before));
+            notify('Đã xóa lịch sử', () => setResults(before));
           }}
           removeWinner={removeWinner}
           setRemoveWinner={setRemoveWinner}
@@ -229,6 +256,7 @@ function Main({ initial }) {
         <WinnerDialog
           winner={winner.member}
           tone={winner.tone}
+          from={winner.from}
           removed={winner.removed}
           onRemove={() => {
             removeMember(winner.member.id);

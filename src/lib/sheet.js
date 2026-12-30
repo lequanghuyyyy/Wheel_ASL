@@ -30,7 +30,7 @@ function openPackage(bytes) {
   try {
     files = unzipSync(bytes);
   } catch {
-    throw new SheetError('Không mở được file này. File có thể bị hỏng hoặc đang đặt mật khẩu.');
+    throw new SheetError('Không mở được file, có thể file hỏng hoặc có mật khẩu');
   }
   const xml = (path) =>
     files[path]
@@ -203,7 +203,7 @@ function readSheet(pkg, path, strings, richImage, wpsImage) {
 function readXlsx(bytes) {
   const pkg = openPackage(bytes);
   const workbook = pkg.xml('xl/workbook.xml');
-  if (!workbook) throw new SheetError('File này không phải bảng tính Excel (.xlsx).');
+  if (!workbook) throw new SheetError('File này không phải Excel (.xlsx)');
   const rels = pkg.rels('xl/workbook.xml');
   const strings = els(pkg.xml('xl/sharedStrings.xml'), 'si').map((si) =>
     els(si, 't')
@@ -255,15 +255,15 @@ export async function readSheets(file) {
   const isOldExcel = bytes[0] === 0xd0 && bytes[1] === 0xcf;
   if (isOldExcel) {
     throw new SheetError(
-      'File này là Excel đời cũ (.xls) hoặc có đặt mật khẩu. Mở bằng Excel, chọn Lưu thành .xlsx không mật khẩu rồi thử lại.'
+      'File .xls đời cũ hoặc có mật khẩu thì không đọc được. Mở bằng Excel rồi lưu lại thành .xlsx'
     );
   }
   let sheets;
   if (isZip) sheets = readXlsx(bytes);
   else if (/\.(csv|tsv|txt)$/i.test(file.name)) sheets = readCsv(bytes, file.name);
-  else throw new SheetError('Chỉ đọc được file .xlsx hoặc .csv.');
+  else throw new SheetError('Chỉ nhận file .xlsx hoặc .csv');
   sheets = sheets.filter((s) => s.rows.some((r) => r.some(Boolean)));
-  if (!sheets.length) throw new SheetError('File này chưa có dữ liệu.');
+  if (!sheets.length) throw new SheetError('File trống');
   return sheets;
 }
 

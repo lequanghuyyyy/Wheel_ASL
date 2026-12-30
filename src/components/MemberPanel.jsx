@@ -79,7 +79,7 @@ export default function MemberPanel({
       const photo = await toAvatar(file);
       setMembers((prev) => prev.map((m) => (m.id === id ? { ...m, photo } : m)));
     } catch {
-      notify('Không đọc được ảnh này. Bạn thử ảnh JPG hoặc PNG.');
+      notify('Ảnh này không mở được, thử ảnh JPG hoặc PNG');
     }
   };
 
@@ -87,7 +87,7 @@ export default function MemberPanel({
     const before = members;
     setMembers([]);
     setText((t) => (t === null ? null : ''));
-    notify(`Đã xóa ${before.length} người.`, () => {
+    notify(`Đã xóa ${before.length} người`, () => {
       setMembers(before);
       setText((t) => (t === null ? null : before.map((m) => m.name).join('\n')));
     });
@@ -116,7 +116,7 @@ export default function MemberPanel({
             <input
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder="Thêm một người"
+              placeholder="Nhập tên"
               aria-label="Tên người cần thêm"
             />
             <button className="btn" disabled={!draft.trim()}>
@@ -190,18 +190,18 @@ export default function MemberPanel({
             <div className="empty">
               <button className="drop" onClick={onImport}>
                 <Icon name="sheet" size={34} />
-                <strong>Nhập danh sách từ Excel</strong>
-                <span>Lấy cả tên lẫn ảnh trong file</span>
+                <strong>Nhập từ Excel</strong>
+                <span>File có ảnh thì lấy luôn ảnh</span>
               </button>
               <button className="link" onClick={() => setText('')}>
-                Hoặc dán danh sách tên
+                Dán danh sách tên
               </button>
             </div>
           )}
 
           <label className="switch">
             <input type="checkbox" checked={removeWinner} onChange={(e) => setRemoveWinner(e.target.checked)} />
-            <span>Trúng rồi thì bỏ khỏi danh sách</span>
+            <span>Trúng rồi thì loại ra</span>
           </label>
           <input ref={photoInput} type="file" accept="image/*" hidden onChange={pickPhoto} />
         </>
@@ -218,11 +218,11 @@ export default function MemberPanel({
             ))}
           </ol>
           <button className="btn quiet wide" onClick={onClearResults}>
-            Xóa lịch sử trúng
+            Xóa lịch sử
           </button>
         </>
       ) : (
-        <p className="empty">Chưa có ai trúng. Quay một lượt rồi xem lại ở đây.</p>
+        <p className="empty">Chưa có ai trúng</p>
       )}
     </aside>
   );

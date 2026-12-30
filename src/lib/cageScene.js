@@ -388,11 +388,15 @@ export function createCageScene(host, { onDrawn, onTap }) {
         rel.addScaledVector(n, -rel.dot(n));
         const slip = rel.length();
         if (slip > 1e-4) {
-          const grip = Math.min(slip * 0.2857, 0.55 * (normal + GRAVITY * dt));
+          const grip = Math.min(slip * 0.2857, 0.85 * (normal + GRAVITY * dt));
           rel.multiplyScalar(grip / slip);
           b.vel.sub(rel);
           tmp.crossVectors(n, rel).multiplyScalar(-2.5 / b.r);
           b.spin.add(tmp);
+        }
+        // Gân lồng hất bóng lên khi quay nhanh
+        if (omega > 1.5 && Math.random() < dt * 2.2) {
+          b.vel.addScaledVector(n, -(2.5 + Math.random() * 3.5));
         }
       }
       b.spin.multiplyScalar(1 - 0.9 * dt);
@@ -411,7 +415,7 @@ export function createCageScene(host, { onDrawn, onTap }) {
     const up = Math.min(t / 0.7, 1);
     const down = Math.min(Math.max((length - t) / 1.1, 0), 1);
     const smooth = (x) => x * x * (3 - 2 * x);
-    return 4.1 * smooth(up) * smooth(down) * (1 + 0.18 * Math.sin(t * 2.3));
+    return 5.2 * smooth(up) * smooth(down) * (1 + 0.18 * Math.sin(t * 2.3));
   }
 
   function returnDrawn() {
@@ -434,6 +438,8 @@ export function createCageScene(host, { onDrawn, onTap }) {
 
   function spin(winner, quick) {
     returnDrawn();
+    zoomGoal = 0;
+    zoomWait = 0;
     // Danh sách dài hơn số bóng trong lồng thì đổi một quả thành người trúng
     if (!balls.some((b) => b.member.id === winner.id)) {
       const b = balls[randomIndex(balls.length)];
@@ -466,6 +472,7 @@ export function createCageScene(host, { onDrawn, onTap }) {
           at(v(0, -1.94, 1.5), seat),
           at(CHUTE_END, seat).setZ(CHUTE_END.z + 0.3 - drawn.r),
         ], false, 'centripetal');
+        zoomIn();
         run.phase = 'roll';
         run.t = 0;
       }
@@ -488,13 +495,56 @@ export function createCageScene(host, { onDrawn, onTap }) {
       faceCamera.copy(helper.quaternion);
       const k = Math.min(run.t / 0.55, 1);
       drawn.mesh.quaternion.slerpQuaternions(run.from, faceCamera, smooth(k));
-      if (run.t > 0.95) {
+      if (run.t > 1.1) {
         const { winner } = run;
         const { tone } = drawn;
         run = null;
-        onDrawn(winner, tone);
+        onDrawn(winner, tone, drawnOnScreen());
+        zoomGoal = 0;
+        zoomWait = 1;
       }
     }
+  }
+
+  /* Máy quay tiến lại gần quả bóng trúng, rồi lùi về chỗ cũ */
+  const home = { position: new THREE.Vector3(), target: new THREE.Vector3() };
+  const near = { position: new THREE.Vector3(), target: new THREE.Vector3() };
+  let zoom = 0;
+  let zoomGoal = 0;
+  let zoomWait = 0; // đợi màn chúc mừng che kín rồi mới lùi máy
+
+  function zoomIn() {
+    if (zoom === 0) {
+      home.position.copy(camera.position);
+      home.target.copy(controls.target);
+    }
+    near.target.copy(CHUTE_END).add(tmp.set(0, 0.35, 0));
+    tmp.subVectors(home.position, home.target).multiplyScalar(0.52);
+    near.position.copy(near.target).add(tmp);
+    controls.enabled = false;
+    zoomGoal = 1;
+  }
+
+  function moveCamera(dt) {
+    if (zoomWait > 0) {
+      zoomWait -= dt;
+      return;
+    }
+    if (zoom === zoomGoal) return;
+    const change = dt / (zoomGoal ? 2.1 : 0.9);
+    zoom = zoomGoal ? Math.min(1, zoom + change) : Math.max(0, zoom - change);
+    const k = smooth(zoom);
+    camera.position.lerpVectors(home.position, near.position, k);
+    controls.target.lerpVectors(home.target, near.target, k);
+    camera.lookAt(controls.target);
+    if (zoom === 0) controls.enabled = true;
+  }
+
+  // Vị trí quả bóng trúng trên màn hình
+  function drawnOnScreen() {
+    const box = renderer.domElement.getBoundingClientRect();
+    tmp.copy(drawn.p).project(camera);
+    return { x: box.left + ((tmp.x + 1) / 2) * box.width, y: box.top + ((1 - tmp.y) / 2) * box.height };
   }
 
   /* Vòng lặp vẽ, tự dừng khi mọi thứ đã nằm yên */
@@ -513,9 +563,10 @@ export function createCageScene(host, { onDrawn, onTap }) {
       drum.rotation.x += omega * STEP;
       debt -= STEP;
     }
-    controls.update();
+    moveCamera(dt);
+    if (controls.enabled) controls.update();
     renderer.render(scene, camera);
-    if (run || balls.some((b) => b.vel.lengthSq() > 0.02)) restUntil = Math.max(restUntil, now + 500);
+    if (run || zoom !== zoomGoal || balls.some((b) => b.vel.lengthSq() > 0.02)) restUntil = Math.max(restUntil, now + 500);
     frame = now < restUntil ? requestAnimationFrame(loop) : 0;
   }
 
@@ -535,8 +586,11 @@ export function createCageScene(host, { onDrawn, onTap }) {
     // Lùi máy quay để cả khung luôn nằm trọn trong hình
     const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const distance = Math.max(3.05 / tanV, 3.25 / (tanV * camera.aspect));
-    tmp.subVectors(camera.position, controls.target).setLength(distance);
-    camera.position.copy(controls.target).add(tmp);
+    const place = controls.enabled
+      ? { position: camera.position, target: controls.target }
+      : home;
+    tmp.subVectors(place.position, place.target).setLength(distance);
+    place.position.copy(place.target).add(tmp);
     camera.updateProjectionMatrix();
     wake();
   }

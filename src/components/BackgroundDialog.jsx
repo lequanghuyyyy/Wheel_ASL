@@ -20,7 +20,7 @@ export default function BackgroundDialog({ background, setBackground, onClose })
     try {
       set({ type: 'data', value: await toBackground(file) });
     } catch {
-      setError('Không đọc được ảnh này. Bạn thử ảnh JPG hoặc PNG.');
+      setError('Ảnh này không mở được, thử ảnh JPG hoặc PNG');
     }
   };
 
@@ -29,7 +29,7 @@ export default function BackgroundDialog({ background, setBackground, onClose })
     const link = url.trim();
     const img = new Image();
     img.onload = () => set({ type: 'url', value: link });
-    img.onerror = () => setError('Link này không mở ra ảnh. Bạn kiểm tra lại link.');
+    img.onerror = () => setError('Link này không ra ảnh, kiểm tra lại link');
     img.src = link;
   };
 
@@ -69,7 +69,7 @@ export default function BackgroundDialog({ background, setBackground, onClose })
       <input ref={input} type="file" accept="image/*" hidden onChange={upload} />
 
       <form className="add" onSubmit={useLink}>
-        <input type="url" required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Hoặc dán link ảnh" aria-label="Link ảnh nền" />
+        <input type="url" required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Dán link ảnh" aria-label="Link ảnh nền" />
         <button className="btn">Dùng</button>
       </form>
       {error && (
@@ -80,7 +80,7 @@ export default function BackgroundDialog({ background, setBackground, onClose })
 
       {resolveBackground(background).image && (
         <label className="range">
-          Làm tối ảnh nền
+          Độ tối
           <input
             type="range"
             min="0"

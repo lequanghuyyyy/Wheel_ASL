@@ -32,7 +32,7 @@ export default function ImportDialog({ initialFile, currentCount, onApply, onClo
       setPhotos(new Map());
     } catch (e) {
       setSheets(null);
-      setError(e instanceof SheetError ? e.message : 'Không đọc được file này. Bạn thử lưu lại thành .xlsx rồi chọn lại.');
+      setError(e instanceof SheetError ? e.message : 'Không đọc được file, thử lưu lại thành .xlsx rồi chọn lại');
     } finally {
       setBusy(false);
     }
@@ -84,8 +84,8 @@ export default function ImportDialog({ initialFile, currentCount, onApply, onClo
     : [];
 
   return (
-    <Dialog title="Nhập danh sách từ Excel" className="import" onClose={onClose}>
-      <h2>{sheets ? 'Kiểm tra lại danh sách' : 'Nhập danh sách từ Excel'}</h2>
+    <Dialog title="Nhập từ Excel" className="import" onClose={onClose}>
+      <h2>{sheets ? 'Xem lại danh sách' : 'Nhập từ Excel'}</h2>
       <input
         ref={input}
         type="file"
@@ -117,7 +117,7 @@ export default function ImportDialog({ initialFile, currentCount, onApply, onClo
             disabled={busy}
           >
             <Icon name="sheet" size={40} />
-            <strong>{busy ? 'Đang đọc file…' : 'Chọn file hoặc kéo thả vào đây'}</strong>
+            <strong>{busy ? 'Đang đọc file…' : 'Bấm chọn file hoặc kéo vào đây'}</strong>
             <span>.xlsx hoặc .csv</span>
           </button>
           {error && (
@@ -126,12 +126,11 @@ export default function ImportDialog({ initialFile, currentCount, onApply, onClo
             </p>
           )}
           <p className="hint">
-            File cần một cột tên. Muốn có ảnh thì chèn ảnh vào cùng dòng với tên, hoặc để một cột chứa link ảnh.{' '}
+            Mỗi dòng một người, ảnh chèn cùng dòng với tên hoặc dán link ảnh cũng được.{' '}
             <a href="/danh-sach-mau.xlsx" download>
               Tải file mẫu
             </a>
           </p>
-          <p className="hint">File được đọc ngay trên máy bạn, không gửi lên máy chủ nào.</p>
         </>
       )}
 
@@ -188,7 +187,7 @@ export default function ImportDialog({ initialFile, currentCount, onApply, onClo
           <p className="summary" role="status">
             <strong>{people.length} người</strong>
             {withPhoto.length > 0 && (loading ? ', đang đọc ảnh…' : `, ${ready} người có ảnh`)}
-            {!loading && failed > 0 && `. ${failed} ảnh không mở được, sẽ hiện chữ cái đầu của tên.`}
+            {!loading && failed > 0 && `, ${failed} ảnh lỗi`}
           </p>
 
           {people.length ? (
@@ -201,17 +200,17 @@ export default function ImportDialog({ initialFile, currentCount, onApply, onClo
               ))}
             </ul>
           ) : (
-            <p className="empty">Cột này không có tên nào. Bạn chọn cột khác ở trên.</p>
+            <p className="empty">Cột này trống, chọn cột khác ở trên</p>
           )}
 
           <div className="dialog-actions">
             {currentCount > 0 && (
               <button className="btn quiet" disabled={!people.length || loading} onClick={() => apply('append')}>
-                Thêm vào {currentCount} người đang có
+                Thêm vào danh sách cũ
               </button>
             )}
             <button className="btn" disabled={!people.length || loading} onClick={() => apply('replace')}>
-              {currentCount > 0 ? 'Thay danh sách cũ' : `Dùng danh sách này`}
+              {currentCount > 0 ? 'Thay danh sách cũ' : 'Dùng danh sách này'}
             </button>
           </div>
         </>

@@ -1,9 +1,40 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 import { INK, TONES, prefersReducedMotion, toneAt } from '../lib/members';
 import { getImage } from '../lib/image';
+import { chances } from '../lib/odds';
 import { tick } from '../lib/sound';
 
 const TAU = Math.PI * 2;
+
+// Góc bắt đầu của từng ô, ô to nhỏ theo tỉ lệ trúng
+function slotAngles(members) {
+  const starts = [0];
+  for (const c of chances(members)) starts.push(starts[starts.length - 1] + c * TAU);
+  return starts;
+}
+
+const slotAt = (starts, angle) => {
+  const at = ((-angle % TAU) + TAU) % TAU;
+  const i = starts.findIndex((s) => s > at);
+  return i < 0 ? starts.length - 2 : i - 1;
+};
+
+// Đường chạy của vòng: tăng tốc nhanh rồi trôi chậm dần tới lúc dừng
+const GLIDE = (() => {
+  const n = 600;
+  const out = [0];
+  for (let i = 1; i <= n; i++) {
+    const t = i / n;
+    const speed = Math.min(1, (t / 0.1) ** 1.5) * (1 - t) ** 2.7;
+    out.push(out[i - 1] + speed);
+  }
+  return out.map((x) => x / out[n]);
+})();
+const glide = (t) => {
+  const x = t * (GLIDE.length - 1);
+  const i = Math.min(Math.floor(x), GLIDE.length - 2);
+  return GLIDE[i] + (GLIDE[i + 1] - GLIDE[i]) * (x - i);
+};
 
 // Tên quá dài thì bỏ bớt họ và đệm, giữ lại tên gọi
 function fitName(ctx, name, room) {
@@ -15,7 +46,7 @@ function fitName(ctx, name, room) {
   return label;
 }
 
-export function paintWheel(canvas, size, members, photos = new Map()) {
+export function paintWheel(canvas, size, members, photos = new Map(), focus = null) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = canvas.height = Math.round(size * dpr);
   const ctx = canvas.getContext('2d');
@@ -25,16 +56,17 @@ export function paintWheel(canvas, size, members, photos = new Map()) {
   const radius = c - rim;
   const blank = members.length === 0;
   const count = blank ? 8 : members.length;
-  const arc = TAU / count;
+  const starts = blank ? null : slotAngles(members);
+  const evenArc = TAU / count;
 
   // Mọi ô dùng chung một cỡ chữ, vừa với tên dài nhất nhưng không nhỏ quá mức đọc được
   const inner = size * (count > 24 ? 0.16 : 0.11);
   const hasPhotos = members.some((m) => photos.has(m.photo));
   const room = radius - size * (hasPhotos ? 0.15 : 0.03) - inner;
-  const tallest = Math.min(size * 0.06, (radius - size * 0.12) * arc * 0.6);
+  const tallest = Math.min(size * 0.06, (radius - size * 0.12) * evenArc * 0.6);
   ctx.font = '100px "Paytone One", sans-serif';
   const longest = Math.max(1, ...members.map((m) => ctx.measureText(m.name).width));
-  const font = Math.min(tallest, Math.max((room / longest) * 100, size * 0.029));
+  const font = Math.min(tallest, Math.max((room / longest) * 100, size * (count > 16 ? 0.029 : 0.042)));
 
   ctx.beginPath();
   ctx.arc(c, c, c, 0, TAU);
@@ -42,9 +74,10 @@ export function paintWheel(canvas, size, members, photos = new Map()) {
   ctx.fill();
 
   for (let i = 0; i < count; i++) {
+    const arc = blank ? evenArc : starts[i + 1] - starts[i];
     ctx.save();
     ctx.translate(c, c);
-    ctx.rotate(i * arc);
+    ctx.rotate(blank ? i * arc : starts[i]);
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.arc(0, 0, radius, 0, arc);
@@ -83,12 +116,22 @@ export function paintWheel(canvas, size, members, photos = new Map()) {
         edge = x - r - size * 0.018;
       }
     }
-    if (font >= 5) {
-      ctx.font = `${font}px "Paytone One", sans-serif`;
+    const own = Math.min(font, edge * arc * 0.62);
+    if (own >= 5) {
+      ctx.font = `${own}px "Paytone One", sans-serif`;
       ctx.fillStyle = INK;
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      ctx.fillText(fitName(ctx, name, edge - inner), edge, font * 0.04);
+      ctx.fillText(fitName(ctx, name, edge - inner), edge, own * 0.04);
+    }
+    if (focus && focus.index !== i) {
+      ctx.rotate(-arc / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, radius, 0, arc);
+      ctx.closePath();
+      ctx.fillStyle = `rgb(255 255 255 / ${focus.amount * 0.72})`;
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -102,17 +145,19 @@ const WheelGame = forwardRef(function WheelGame({ members, onDone, onTap }, ref)
   const angle = useRef(0);
   const frame = useRef(0);
   const photos = useRef(new Map());
+  const focus = useRef(null); // ô vừa trúng, các ô khác mờ đi
 
   const paint = useCallback(() => {
     const size = Math.floor(Math.min(hostRef.current.clientWidth, hostRef.current.clientHeight));
     if (size < 40) return;
     discRef.current.style.width = discRef.current.style.height = `${size}px`;
     discRef.current.style.setProperty('--size', `${size}px`);
-    paintWheel(canvasRef.current, size, members, photos.current);
+    paintWheel(canvasRef.current, size, members, photos.current, focus.current);
   }, [members]);
 
   useEffect(() => {
     let live = true;
+    focus.current = null;
     paint();
     document.fonts.load('40px "Paytone One"', 'Aăđêơư').then(() => live && paint());
     const missing = [...new Set(members.map((m) => m.photo))].filter((p) => p && !photos.current.has(p));
@@ -145,23 +190,49 @@ const WheelGame = forwardRef(function WheelGame({ members, onDone, onTap }, ref)
     spin(winner) {
       const count = members.length;
       const index = members.indexOf(winner);
-      const arc = TAU / count;
+      const starts = slotAngles(members);
       const quick = prefersReducedMotion();
+      if (focus.current) {
+        focus.current = null;
+        paint();
+      }
       // Kim nằm bên phải (góc 0). Dừng ở một điểm bất kỳ trong ô của người trúng.
-      const stop = -(index + 0.08 + Math.random() * 0.84) * arc;
+      const stop = -(starts[index] + (0.08 + Math.random() * 0.84) * (starts[index + 1] - starts[index]));
+      const windUp = quick ? 0 : 420;
       const from = angle.current;
-      const turns = (quick ? 1 : 7) * TAU;
-      const travel = turns + ((((stop - from) % TAU) + TAU) % TAU);
-      const length = quick ? 1200 : 5600 + Math.random() * 900;
+      const low = from - (quick ? 0 : 0.2);
+      const travel = (quick ? 1 : 8) * TAU + ((((stop - low) % TAU) + TAU) % TAU);
+      const length = quick ? 1200 : 6400 + Math.random() * 900;
       const begin = performance.now();
-      let lastSlot = Math.floor(from / arc);
+      let lastSlot = slotAt(starts, from);
       let kick = 0;
 
+      const reveal = () => {
+        const start = performance.now();
+        const fade = (now) => {
+          const amount = Math.min(Math.max((now - start) / 320, 0), 1);
+          focus.current = { index, amount };
+          paint();
+          if (amount < 1) frame.current = requestAnimationFrame(fade);
+        };
+        fade(start);
+        settle.current = setTimeout(() => {
+          const box = needleRef.current.getBoundingClientRect();
+          doneRef.current(winner, toneAt(index, count), { x: box.left, y: box.top + box.height / 2 });
+        }, 1000);
+      };
+
       const animate = (now) => {
-        const t = Math.min(Math.max((now - begin) / length, 0), 1);
-        angle.current = from + travel * (1 - (1 - t) ** 4);
+        const passed = Math.max(now - begin, 0);
+        const t = Math.min(Math.max((passed - windUp) / length, 0), 1);
+        if (passed < windUp) {
+          // Kéo ngược một chút lấy đà
+          angle.current = from + (low - from) * Math.sin(((passed / windUp) * Math.PI) / 2);
+        } else {
+          angle.current = low + travel * glide(t);
+        }
         canvasRef.current.style.transform = `rotate(${angle.current}rad)`;
-        const slot = Math.floor(angle.current / arc);
+        const slot = slotAt(starts, angle.current);
         if (slot !== lastSlot) {
           lastSlot = slot;
           kick = 1;
@@ -174,7 +245,7 @@ const WheelGame = forwardRef(function WheelGame({ members, onDone, onTap }, ref)
         } else {
           needleRef.current.style.transform = '';
           angle.current %= TAU;
-          settle.current = setTimeout(() => doneRef.current(winner, toneAt(index, count)), 450);
+          reveal();
         }
       };
       frame.current = requestAnimationFrame(animate);
